@@ -43,4 +43,13 @@
     />
     <span>Show playlist output text</span>
   </label>
+
+  <label class="checkbox-option">
+    <input
+      type="checkbox"
+      [checked]="playbackOptionsService.showPlaylistInputField()"
+      (change)="onPlaylistInputFieldChange($event)"
+    />
+    <span>Show playlist input field</span>
+  </label>
 </section>

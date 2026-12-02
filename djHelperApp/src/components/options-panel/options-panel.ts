@@ -21,4 +21,10 @@ export class OptionsPanel {
       (event.target as HTMLInputElement).checked,
     );
   }
+
+  protected onPlaylistInputFieldChange(event: Event): void {
+    this.playbackOptionsService.showPlaylistInputField.set(
+      (event.target as HTMLInputElement).checked,
+    );
+  }
 }
