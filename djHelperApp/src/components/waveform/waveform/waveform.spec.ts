@@ -339,6 +339,44 @@ describe('Waveform', () => {
     }
   });
 
+  it('ends an ongoing cue transition when another waveform starts playing', async () => {
+    vi.useFakeTimers();
+    try {
+      const outgoing = { currentTime: 0, volume: 1, play: vi.fn(), pause: vi.fn() };
+      vi.stubGlobal(
+        'Audio',
+        vi.fn(function () {
+          return outgoing;
+        }),
+      );
+      const first = await createWaveform();
+      const second = await createWaveform();
+      first.detectChanges();
+      second.detectChanges();
+      const firstAudio = first.nativeElement.querySelector('audio') as HTMLAudioElement;
+      const secondAudio = second.nativeElement.querySelector('audio') as HTMLAudioElement;
+      Object.defineProperties(firstAudio, {
+        paused: { configurable: true, value: false },
+        duration: { configurable: true, value: 60 },
+      });
+      Object.defineProperty(secondAudio, 'paused', { configurable: true, value: false });
+      vi.spyOn(firstAudio, 'pause').mockImplementation(() => undefined);
+      firstAudio.currentTime = 20;
+      first.componentInstance.onAudioPlay(firstAudio);
+      await first.componentInstance.skipToCue(firstAudio, 'next');
+      vi.advanceTimersByTime(100);
+
+      second.componentInstance.onAudioPlay(secondAudio);
+
+      expect(outgoing.pause).toHaveBeenCalledOnce();
+      vi.advanceTimersByTime(250);
+      expect(firstAudio.pause).toHaveBeenCalledOnce();
+      expect(secondAudio.volume).toBe(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('reports playback failures', async () => {
     const component = (await createWaveform()).componentInstance;
     const audio = createAudio({ paused: true, duration: 60, currentTime: 0 });
@@ -513,7 +551,7 @@ describe('Waveform', () => {
     }
   });
 
-  it('keeps fading out the previous position when another transition is pressed mid-fade', async () => {
+  it('replaces an ongoing transition when another transition is pressed', async () => {
     vi.useFakeTimers();
     try {
       const clones: { currentTime: number; volume: number; play: () => void; pause: () => void }[] =
@@ -535,11 +573,48 @@ describe('Waveform', () => {
       await component.skipToCue(audio, 'previous');
 
       expect(clones).toHaveLength(2);
-      expect(clones[0].pause).not.toHaveBeenCalled();
+      expect(clones[0].pause).toHaveBeenCalledOnce();
+      expect(clones[1].pause).not.toHaveBeenCalled();
+      expect(audio.currentTime).toBe(8);
       expect(audio.volume).toBe(0);
 
       vi.advanceTimersByTime(250);
-      expect(clones.every((clone) => clone.volume === 0)).toBe(true);
+      expect(clones[1].volume).toBe(0);
+      expect(clones[1].pause).toHaveBeenCalledOnce();
+      expect(audio.volume).toBe(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('ends a transition when seeking directly on the waveform', async () => {
+    vi.useFakeTimers();
+    try {
+      const outgoing = { currentTime: 0, volume: 1, play: vi.fn(), pause: vi.fn() };
+      vi.stubGlobal(
+        'Audio',
+        vi.fn(function () {
+          return outgoing;
+        }),
+      );
+      const component = (await createWaveform()).componentInstance;
+      component.duration.set(60);
+      const audio = createAudio({ paused: false, duration: 60, currentTime: 20 });
+      await component.skipToCue(audio, 'next');
+      vi.advanceTimersByTime(100);
+      const waveform = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+      Object.defineProperty(waveform, 'getBoundingClientRect', {
+        value: () => ({ left: 0, width: 100 }),
+      });
+      const event = new MouseEvent('click', { clientX: 50 });
+      Object.defineProperty(event, 'currentTarget', { value: waveform });
+
+      component.seekAudio(event, audio);
+
+      expect(outgoing.pause).toHaveBeenCalledOnce();
+      expect(audio.currentTime).toBe(30);
+      expect(audio.volume).toBe(1);
+      vi.advanceTimersByTime(250);
       expect(audio.volume).toBe(1);
     } finally {
       vi.useRealTimers();

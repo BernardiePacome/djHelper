@@ -355,6 +355,8 @@ export class Waveform {
     }
 
     const progress = Math.min(1, Math.max(0, (event.clientX - bounds.left) / bounds.width));
+    this.cancelVolumeFades();
+    audio.volume = 1;
     audio.currentTime = progress * audio.duration;
     this.currentTime.set(audio.currentTime);
     this.pinnedMarker.set(null);
@@ -434,6 +436,7 @@ export class Waveform {
   // while B (the player, moved to the target) fades in linearly.
   private startSeekCrossfade(audio: HTMLAudioElement, time: number, durationMs: number): void {
     const startVolume = audio.volume;
+    this.cancelVolumeFades();
     const outgoing = new Audio(this.currentAudioUrl as string);
     outgoing.currentTime = audio.currentTime;
     outgoing.volume = startVolume;
@@ -443,7 +446,6 @@ export class Waveform {
       // The incoming player still fades in if the outgoing copy cannot play.
     }
 
-    this.cancelMainFade();
     audio.currentTime = time;
     this.fadeVolume(audio, 0, 1, () => undefined);
 
@@ -458,6 +460,7 @@ export class Waveform {
   }
 
   private fadeOutAndPause(): void {
+    this.cancelVolumeFades();
     const audio = this.audioPlayer()?.nativeElement;
     if (!audio || audio.paused) {
       return;
@@ -494,6 +497,8 @@ export class Waveform {
 
   private cancelVolumeFades(): void {
     this.cancelMainFade();
+    // When nothing is fading, this will have no effect. 
+    // Otherwise, it ensures all ongoing seek fades are ended.
     [...this.seekFades].forEach((fade) => this.endSeekFade(fade));
   }
 
