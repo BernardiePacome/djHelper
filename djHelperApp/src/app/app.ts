@@ -1,5 +1,6 @@
 import { Component, computed, inject, signal } from '@angular/core';
 import { parseCueTracks } from '../helpers/cue-parser/cue-parser';
+import { parsePlaylistText, playlistTracksToCue } from '../helpers/cue-parser/playlist-text-parser';
 import { isMockFileArray } from '../helpers/is-mock-file-array/is-mock-file-array';
 import { CueFileDropzone } from '../components/cue-file-dropzone/cue-file-dropzone';
 import { LoadingIndicator } from '../components/loading-indicator/loading-indicator';
@@ -7,6 +8,7 @@ import { OptionsPanel } from '../components/options-panel/options-panel';
 import { PlaylistOutput } from '../components/waveform/playlist-output/playlist-output';
 import { SavedSets } from '../components/saved-sets/saved-sets';
 import { SavedSetsService } from '../services/saved-sets.service/saved-sets.service';
+import { PlaybackOptionsService } from '../services/playback-options.service/playback-options.service';
 import { SearchBar } from '../components/search-bar/search-bar';
 import { LoadedSetsInfo } from '../components/loaded-sets-info/loaded-sets-info';
 import { TrackList } from '../components/waveform/track-list/track-list';
@@ -38,6 +40,8 @@ import { SetTrack } from '../interfaces/set-track';
 export class App {
   public readonly isMockMode = isMockModeUrl(new URL(location.href));
   public readonly errorMessage = signal('');
+  public readonly cueText = signal('');
+  protected readonly playbackOptions = inject(PlaybackOptionsService);
   // Newest first. Each mix keeps its own player, so loading another one never interrupts playback.
   public readonly loadedMixes = signal<LoadedMix[]>([]);
   public readonly playingMixId = signal<number | null>(null);
@@ -48,7 +52,6 @@ export class App {
     this.loadedMixes().flatMap((mix) => (mix.savedSetId === null ? [] : [mix.savedSetId])),
   );
 
-  public readonly hasAudio = computed(() => this.loadedMixes().some((mix) => mix.audioFile));
   public readonly isLoadingMockFiles = signal(false);
   public readonly isLoadingFiles = signal(false);
   public readonly savedSetsReady = computed(() => this.savedSets.status() === 'ready');
@@ -90,6 +93,31 @@ export class App {
     } else if (this.playingMixId() === mixId) {
       this.playingMixId.set(null);
     }
+  }
+
+  public onCueTextInput(event: Event): void {
+    this.cueText.set((event.target as HTMLTextAreaElement).value);
+  }
+
+  public async loadPastedCue(): Promise<void> {
+    const text = this.cueText();
+    if (!text.trim()) {
+      this.errorMessage.set('Paste cue or playlist text before loading.');
+      return;
+    }
+
+    let cue = text;
+    if (!/^\s*(?:FILE|TRACK)\s+/im.test(text)) {
+      const tracks = parsePlaylistText(text);
+      if (!tracks) {
+        this.errorMessage.set(
+          'Invalid playlist text. Use one line per track: 1: Artist - Title - 03:12.',
+        );
+        return;
+      }
+      cue = playlistTracksToCue(tracks);
+    }
+    await this.onFilesSelected([new File([cue], 'Pasted playlist.cue', { type: 'text/plain' })]);
   }
 
   public async onFilesSelected(files: File[], savedSetId: string | null = null): Promise<void> {

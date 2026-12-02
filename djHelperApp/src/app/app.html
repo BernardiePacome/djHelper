@@ -16,10 +16,28 @@
       </div>
     </header>
     <p>for rekordBox</p>
+    <app-options-panel />
     <app-cue-file-dropzone
       [errorMessage]="errorMessage()"
       (filesSelected)="onFilesSelected($event)"
     />
+    @if (playbackOptions.showPlaylistInputField()) {
+      <form class="cue-input" (submit)="$event.preventDefault(); loadPastedCue()">
+        <label for="cue-text">Paste cue or playlist text</label>
+        <span>Playlist format: 1: Artist - Title - 03:12 (one track per line).</span>
+        <span>Playlist text is paired with audio when exactly one audio file is loaded.</span>
+        <textarea
+          id="cue-text"
+          rows="8"
+          placeholder="Paste cue or playlist text here"
+          [value]="cueText()"
+          (input)="onCueTextInput($event)"
+        ></textarea>
+        <button type="submit" [disabled]="isLoadingFiles() || !cueText().trim()">
+          Load playlist
+        </button>
+      </form>
+    }
 
     @if (isLoadingFiles()) {
       <app-loading-indicator label="Loading files…" />
@@ -34,9 +52,6 @@
         />
       }
       <section class="loaded-sets" aria-label="Loaded sets">
-        @if (hasAudio()) {
-          <app-options-panel />
-        }
         @for (mix of loadedMixes(); track mix.id) {
           <article class="loaded-set">
             <div class="loaded-set-header">
