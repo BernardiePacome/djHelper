@@ -10,6 +10,10 @@ import { PlaybackOptionsService } from '../../services/playback-options.service/
 export class OptionsPanel {
   protected readonly playbackOptionsService = inject(PlaybackOptionsService);
 
+  protected onMasterVolumeInput(event: Event): void {
+    this.playbackOptionsService.masterVolume.set(Number((event.target as HTMLInputElement).value));
+  }
+
   protected onCrossfadeDurationInput(event: Event): void {
     this.playbackOptionsService.crossfadeDuration.set(
       Number((event.target as HTMLInputElement).value),

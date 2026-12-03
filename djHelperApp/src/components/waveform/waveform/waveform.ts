@@ -25,6 +25,7 @@ import { CueMarker, PositionedCueMarker, SetTrack } from '../../../interfaces/se
 
 interface SeekFade {
   outgoing: HTMLAudioElement;
+  gain: number;
   stop: () => void;
 }
 
@@ -81,6 +82,7 @@ export class Waveform {
   public readonly activeFile = signal<File | null>(null);
   private playbackFrameId: number | null = null;
   private readonly seekFades = new Set<SeekFade>();
+  private mainGain = 1;
   private stopMainFade: (() => void) | null = null;
   private readonly pinnedMarker = signal<PositionedCueMarker | null>(null);
 
@@ -97,6 +99,17 @@ export class Waveform {
     effect(() => {
       const file = this.file();
       untracked(() => void this.loadWaveform(file));
+    });
+
+    effect(() => {
+      const masterGain = this.playbackOptions.masterGain();
+      const audio = this.audioPlayer()?.nativeElement;
+      if (audio) {
+        audio.volume = this.mainGain * masterGain;
+      }
+      for (const fade of this.seekFades) {
+        fade.outgoing.volume = fade.gain * masterGain;
+      }
     });
 
     // A set saved after its waveform was analyzed uploads that waveform to the server cache.
@@ -355,6 +368,8 @@ export class Waveform {
     }
 
     const progress = Math.min(1, Math.max(0, (event.clientX - bounds.left) / bounds.width));
+    this.cancelVolumeFades();
+    this.setMainGain(audio, 1);
     audio.currentTime = progress * audio.duration;
     this.currentTime.set(audio.currentTime);
     this.pinnedMarker.set(null);
@@ -385,7 +400,7 @@ export class Waveform {
 
   public onAudioPlay(audio: HTMLAudioElement): void {
     this.cancelVolumeFades();
-    audio.volume = 1;
+    this.setMainGain(audio, 1);
     // Starting a player fades the others out while this one fades in.
     const crossfading = this.activePlayers.activate(this.clipId, () => this.fadeOutAndPause());
     if (crossfading) {
@@ -423,7 +438,7 @@ export class Waveform {
       this.startSeekCrossfade(audio, time, durationMs);
     } else {
       this.cancelVolumeFades();
-      audio.volume = 1;
+      this.setMainGain(audio, 1);
       audio.currentTime = time;
     }
     this.currentTime.set(audio.currentTime);
@@ -433,24 +448,25 @@ export class Waveform {
   // A (the old position) keeps playing on a temporary copy of the track and fades out linearly
   // while B (the player, moved to the target) fades in linearly.
   private startSeekCrossfade(audio: HTMLAudioElement, time: number, durationMs: number): void {
-    const startVolume = audio.volume;
+    const startVolume = this.mainGain;
+    this.cancelVolumeFades();
     const outgoing = new Audio(this.currentAudioUrl as string);
     outgoing.currentTime = audio.currentTime;
-    outgoing.volume = startVolume;
+    outgoing.volume = startVolume * this.playbackOptions.masterGain();
     try {
       void Promise.resolve(outgoing.play()).catch(() => undefined);
     } catch {
       // The incoming player still fades in if the outgoing copy cannot play.
     }
 
-    this.cancelMainFade();
     audio.currentTime = time;
     this.fadeVolume(audio, 0, 1, () => undefined);
 
-    const fade: SeekFade = { outgoing, stop: () => undefined };
+    const fade: SeekFade = { outgoing, gain: startVolume, stop: () => undefined };
     this.seekFades.add(fade);
     fade.stop = runRamp(durationMs, (progress) => {
-      outgoing.volume = startVolume * (1 - progress);
+      fade.gain = startVolume * (1 - progress);
+      outgoing.volume = fade.gain * this.playbackOptions.masterGain();
       if (progress >= 1) {
         this.endSeekFade(fade);
       }
@@ -458,13 +474,14 @@ export class Waveform {
   }
 
   private fadeOutAndPause(): void {
+    this.cancelVolumeFades();
     const audio = this.audioPlayer()?.nativeElement;
     if (!audio || audio.paused) {
       return;
     }
-    this.fadeVolume(audio, audio.volume, 0, () => {
+    this.fadeVolume(audio, this.mainGain, 0, () => {
       audio.pause();
-      audio.volume = 1;
+      this.setMainGain(audio, 1);
     });
   }
 
@@ -472,19 +489,24 @@ export class Waveform {
     this.cancelMainFade();
     const durationMs = this.playbackOptions.crossfadeMs();
     if (durationMs <= 0) {
-      audio.volume = to;
+      this.setMainGain(audio, to);
       onDone();
       return;
     }
 
-    audio.volume = from;
+    this.setMainGain(audio, from);
     this.stopMainFade = runRamp(durationMs, (progress) => {
-      audio.volume = from + (to - from) * progress;
+      this.setMainGain(audio, from + (to - from) * progress);
       if (progress >= 1) {
         this.stopMainFade = null;
         onDone();
       }
     });
+  }
+
+  private setMainGain(audio: HTMLAudioElement, gain: number): void {
+    this.mainGain = gain;
+    audio.volume = gain * this.playbackOptions.masterGain();
   }
 
   private cancelMainFade(): void {
@@ -494,6 +516,8 @@ export class Waveform {
 
   private cancelVolumeFades(): void {
     this.cancelMainFade();
+    // When nothing is fading, this will have no effect.
+    // Otherwise, it ensures all ongoing seek fades are ended.
     [...this.seekFades].forEach((fade) => this.endSeekFade(fade));
   }
 
