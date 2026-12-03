@@ -339,6 +339,102 @@ describe('Waveform', () => {
     }
   });
 
+  it('applies master volume changes to all existing and newly loaded players', async () => {
+    const options = TestBed.inject(PlaybackOptionsService);
+    const first = await createWaveform();
+    const second = await createWaveform();
+    first.detectChanges();
+    second.detectChanges();
+    const firstAudio = first.nativeElement.querySelector('audio') as HTMLAudioElement;
+    const secondAudio = second.nativeElement.querySelector('audio') as HTMLAudioElement;
+
+    options.masterVolume.set(50);
+    first.detectChanges();
+    second.detectChanges();
+    expect(firstAudio.volume).toBeCloseTo(0.1);
+    expect(secondAudio.volume).toBeCloseTo(0.1);
+
+    const third = await createWaveform();
+    third.detectChanges();
+    const thirdAudio = third.nativeElement.querySelector('audio') as HTMLAudioElement;
+    expect(thirdAudio.volume).toBeCloseTo(0.1);
+
+    options.masterVolume.set(0);
+    first.detectChanges();
+    second.detectChanges();
+    third.detectChanges();
+    expect([firstAudio.volume, secondAudio.volume, thirdAudio.volume]).toEqual([0, 0, 0]);
+  });
+
+  it('scales both players during a crossfade when master volume changes', async () => {
+    vi.useFakeTimers();
+    try {
+      const first = await createWaveform();
+      const second = await createWaveform();
+      first.detectChanges();
+      second.detectChanges();
+      const firstAudio = first.nativeElement.querySelector('audio') as HTMLAudioElement;
+      const secondAudio = second.nativeElement.querySelector('audio') as HTMLAudioElement;
+      Object.defineProperty(firstAudio, 'paused', { configurable: true, value: false });
+      Object.defineProperty(secondAudio, 'paused', { configurable: true, value: false });
+      vi.spyOn(firstAudio, 'pause').mockImplementation(() => undefined);
+      first.componentInstance.onAudioPlay(firstAudio);
+      second.componentInstance.onAudioPlay(secondAudio);
+      vi.advanceTimersByTime(100);
+
+      TestBed.inject(PlaybackOptionsService).masterVolume.set(50);
+      first.detectChanges();
+      second.detectChanges();
+      expect(firstAudio.volume + secondAudio.volume).toBeCloseTo(0.1);
+      vi.advanceTimersByTime(150);
+      expect(secondAudio.volume).toBeCloseTo(0.1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('scales both sides of a transition as master volume changes, including mute', async () => {
+    vi.useFakeTimers();
+    try {
+      const outgoing = { currentTime: 0, volume: 1, play: vi.fn(), pause: vi.fn() };
+      vi.stubGlobal(
+        'Audio',
+        vi.fn(function () {
+          return outgoing;
+        }),
+      );
+      const fixture = await createWaveform();
+      fixture.detectChanges();
+      const audio = fixture.nativeElement.querySelector('audio') as HTMLAudioElement;
+      Object.defineProperties(audio, {
+        paused: { configurable: true, value: false },
+        duration: { configurable: true, value: 60 },
+      });
+      audio.currentTime = 20;
+      await fixture.componentInstance.skipToCue(audio, 'next');
+      vi.advanceTimersByTime(100);
+
+      const options = TestBed.inject(PlaybackOptionsService);
+      options.masterVolume.set(50);
+      fixture.detectChanges();
+      expect(audio.volume + outgoing.volume).toBeCloseTo(0.1);
+
+      options.masterVolume.set(0);
+      fixture.detectChanges();
+      expect(audio.volume).toBe(0);
+      expect(outgoing.volume).toBe(0);
+
+      vi.advanceTimersByTime(150);
+      expect(audio.volume).toBe(0);
+      expect(outgoing.pause).toHaveBeenCalledOnce();
+      options.masterVolume.set(50);
+      fixture.detectChanges();
+      expect(audio.volume).toBeCloseTo(0.1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('ends an ongoing cue transition when another waveform starts playing', async () => {
     vi.useFakeTimers();
     try {

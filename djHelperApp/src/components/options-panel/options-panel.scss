@@ -13,13 +13,17 @@ h2 {
   font-size: 1.1rem;
 }
 
-.crossfader {
+.fader-control {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 12px;
 
   input {
-    flex: 1;
+    flex: 1 0 100%;
+    order: 1;
+    width: 100%;
+    min-width: 0;
   }
 
   .range-label {
