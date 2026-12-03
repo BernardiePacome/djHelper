@@ -26,9 +26,7 @@ describe('OptionsPanel', () => {
     slider.dispatchEvent(new Event('input'));
     fixture.detectChanges();
     expect(options.crossfadeDuration()).toBe(0.05);
-    expect(fixture.nativeElement.querySelector('.crossfader output').textContent.trim()).toBe(
-      '0.05s',
-    );
+    expect(slider.closest('label')?.querySelector('output')?.textContent?.trim()).toBe('0.05s');
   });
 
   it('updates the shared master volume from the slider', () => {
@@ -45,9 +43,7 @@ describe('OptionsPanel', () => {
 
     expect(TestBed.inject(PlaybackOptionsService).masterVolume()).toBe(50);
     expect(slider.getAttribute('aria-valuetext')).toBe('50%');
-    expect(fixture.nativeElement.querySelector('.fader-control output').textContent.trim()).toBe(
-      '50%',
-    );
+    expect(slider.closest('label')?.querySelector('output')?.textContent?.trim()).toBe('50%');
   });
 
   it('updates whether playlist output text is shown from its checkbox', () => {
