@@ -55,12 +55,9 @@
         @for (mix of loadedMixes(); track mix.id) {
           <article class="loaded-set">
             <div class="loaded-set-header">
-              <span class="loaded-set-name"
-                >{{ mix.cueFile?.name }}{{ mix.cueFile && mix.audioFile ? ' · ' : ''
-                }}{{ mix.audioFile?.name }}</span
-              >
+              <span class="loaded-set-name">{{ mix.audioFile?.name }}</span>
               <button type="button" class="remove-button" (click)="removeMix(mix.id)">
-                Remove
+                Remove Set
               </button>
             </div>
             @if (mix.audioFile; as audioFile) {

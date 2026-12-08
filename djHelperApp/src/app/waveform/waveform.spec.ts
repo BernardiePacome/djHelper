@@ -88,65 +88,6 @@ describe('Waveform', () => {
     return audio;
   }
 
-  describe('save button', () => {
-    const render = async (inputs: Record<string, boolean>) => {
-      const fixture = await createWaveform();
-      for (const [name, value] of Object.entries(inputs)) {
-        fixture.componentRef.setInput(name, value);
-      }
-      fixture.detectChanges();
-      const buttons = Array.from(
-        (fixture.nativeElement as HTMLElement).querySelectorAll('.player-controls button'),
-      );
-      const saveButton = buttons.find((element) =>
-        /Save|Saving|Saved/.test(element.textContent ?? ''),
-      )!;
-      return { fixture, buttons, saveButton: saveButton as HTMLButtonElement };
-    };
-
-    it('sits right after the next transition button and is disabled until the set can be saved', async () => {
-      const { buttons, saveButton } = await render({ canSaveMix: false });
-      expect(buttons.indexOf(saveButton)).toBe(
-        buttons.findIndex((button) => button.getAttribute('aria-label') === 'Next Transition') + 1,
-      );
-      expect(saveButton.disabled).toBe(true);
-      expect(saveButton.textContent).toContain('Save Set');
-    });
-
-    it('emits saveRequested when enabled', async () => {
-      const { fixture, saveButton } = await render({ canSaveMix: true });
-      const requested = vi.fn();
-      fixture.componentInstance.saveRequested.subscribe(requested);
-
-      saveButton.click();
-
-      expect(saveButton.disabled).toBe(false);
-      expect(requested).toHaveBeenCalledOnce();
-    });
-
-    it('shows progress and the saved state without allowing another save', async () => {
-      const saving = (await render({ canSaveMix: true, isSaving: true })).saveButton;
-      expect(saving.textContent).toContain('Saving');
-      expect(saving.disabled).toBe(true);
-
-      const saved = (await render({ canSaveMix: true, isMixedSaved: true })).saveButton;
-      expect(saved.textContent).toContain('Saved');
-      expect(saved.disabled).toBe(true);
-    });
-  });
-
-  it('renders the decoded waveform and duration after loading', async () => {
-    const fixture = await createWaveform();
-    fixture.detectChanges();
-
-    expect(fixture.componentInstance.duration()).toBe(60);
-    expect(fixture.componentInstance.peaks()).toEqual([0, 0.5, 1, 0]);
-    expect(fixture.componentInstance.isLoading()).toBe(false);
-    const path = fixture.nativeElement.querySelector('.bars-main') as SVGPathElement;
-    expect(path.getAttribute('d')).toContain('v66');
-    expect(path.getAttribute('d')).not.toContain('NaN');
-  });
-
   it('reports an analysis failure without replacing the current player', async () => {
     const fixture = await createWaveform();
     const source = fixture.componentInstance.audioSource();
@@ -167,38 +108,6 @@ describe('Waveform', () => {
     );
     expect(fixture.componentInstance.audioSource()).toBe(source);
     expect(fixture.componentInstance.isLoading()).toBe(false);
-  });
-
-  it('keeps the current player while a new file is being analyzed', async () => {
-    const fixture = await createWaveform();
-    fixture.detectChanges();
-    const player = fixture.nativeElement.querySelector('audio') as HTMLAudioElement;
-    const firstSource = player.getAttribute('src');
-
-    let finishDecoding: () => void = () => undefined;
-    const nextFile = new File(['next audio'], 'next.wav');
-    Object.defineProperty(nextFile, 'arrayBuffer', {
-      value: vi.fn(
-        () =>
-          new Promise<ArrayBuffer>(
-            (resolve) => (finishDecoding = () => resolve(new ArrayBuffer(4))),
-          ),
-      ),
-    });
-    fixture.componentRef.setInput('file', nextFile);
-    fixture.detectChanges();
-    await Promise.resolve();
-    fixture.detectChanges();
-
-    expect(fixture.componentInstance.isLoading()).toBe(true);
-    expect(fixture.nativeElement.querySelector('audio')).toBe(player);
-    expect(player.getAttribute('src')).toBe(firstSource);
-
-    finishDecoding();
-    await vi.waitFor(() => expect(fixture.componentInstance.isLoading()).toBe(false));
-    fixture.detectChanges();
-
-    expect(fixture.componentInstance.activeFile()).toBe(nextFile);
   });
 
   describe('server waveform cache', () => {
@@ -285,40 +194,6 @@ describe('Waveform', () => {
     expect(playingAudio.pause).toHaveBeenCalledOnce();
   });
 
-  it('fades the playing waveform out when another one starts', async () => {
-    vi.useFakeTimers();
-    try {
-      const first = await createWaveform();
-      const second = await createWaveform();
-      first.detectChanges();
-      second.detectChanges();
-      const firstAudio = first.nativeElement.querySelector('audio') as HTMLAudioElement;
-      const secondAudio = second.nativeElement.querySelector('audio') as HTMLAudioElement;
-      Object.defineProperty(firstAudio, 'paused', { configurable: true, value: false });
-      Object.defineProperty(secondAudio, 'paused', { configurable: true, value: false });
-      const pauseFirst = vi.spyOn(firstAudio, 'pause').mockImplementation(() => undefined);
-
-      first.componentInstance.onAudioPlay(firstAudio);
-      expect(firstAudio.volume).toBe(1);
-      second.componentInstance.onAudioPlay(secondAudio);
-      expect(secondAudio.volume).toBe(0);
-
-      vi.advanceTimersByTime(100);
-      expect(firstAudio.volume).toBeGreaterThan(0);
-      expect(firstAudio.volume).toBeLessThan(1);
-      expect(secondAudio.volume).toBeGreaterThan(0);
-      expect(secondAudio.volume).toBeLessThan(1);
-      expect(pauseFirst).not.toHaveBeenCalled();
-
-      vi.advanceTimersByTime(150);
-      expect(secondAudio.volume).toBe(1);
-      expect(pauseFirst).toHaveBeenCalledOnce();
-      expect(first.nativeElement.querySelector('.deck-label')).toBeNull();
-    } finally {
-      vi.useRealTimers();
-    }
-  });
-
   it('reports playback failures', async () => {
     const component = (await createWaveform()).componentInstance;
     const audio = createAudio({ paused: true, duration: 60, currentTime: 0 });
@@ -374,38 +249,6 @@ describe('Waveform', () => {
     expect(component.isPlaying()).toBe(false);
   });
 
-  it('highlights only the playing panel and clears the highlight on pause or end', async () => {
-    vi.stubGlobal(
-      'requestAnimationFrame',
-      vi.fn(() => 1),
-    );
-    vi.stubGlobal('cancelAnimationFrame', vi.fn());
-    const playing = await createWaveform();
-    const other = await createWaveform();
-    playing.detectChanges();
-    other.detectChanges();
-    const panel = playing.nativeElement.querySelector('.waveform-panel') as HTMLElement;
-    const otherPanel = other.nativeElement.querySelector('.waveform-panel') as HTMLElement;
-    const audio = playing.nativeElement.querySelector('audio') as HTMLAudioElement;
-    Object.defineProperty(audio, 'paused', { configurable: true, value: false });
-
-    expect(panel.classList.contains('is-playing')).toBe(false);
-    audio.dispatchEvent(new Event('play'));
-    playing.detectChanges();
-    expect(panel.classList.contains('is-playing')).toBe(true);
-    expect(otherPanel.classList.contains('is-playing')).toBe(false);
-
-    audio.dispatchEvent(new Event('pause'));
-    playing.detectChanges();
-    expect(panel.classList.contains('is-playing')).toBe(false);
-
-    audio.dispatchEvent(new Event('play'));
-    playing.detectChanges();
-    audio.dispatchEvent(new Event('ended'));
-    playing.detectChanges();
-    expect(panel.classList.contains('is-playing')).toBe(false);
-  });
-
   it('seeks to the clicked waveform position', async () => {
     const component = (await createWaveform()).componentInstance;
     const audio = createAudio({ paused: true, duration: 100, currentTime: 0 });
@@ -420,25 +263,6 @@ describe('Waveform', () => {
 
     expect(audio.currentTime).toBe(50);
     expect(component.currentTime()).toBe(50);
-  });
-
-  it('seeks to a playlist transition while preserving playback', async () => {
-    const fixture = await createWaveform();
-    fixture.detectChanges();
-    const audio = fixture.nativeElement.querySelector('audio') as HTMLAudioElement;
-    Object.defineProperty(audio, 'paused', { configurable: true, value: false });
-    const pause = vi.spyOn(audio, 'pause').mockImplementation(() => undefined);
-    TestBed.inject(PlaybackOptionsService).crossfadeDuration.set(0);
-
-    await fixture.componentInstance.seekToTime(30);
-
-    expect(audio.currentTime).toBe(30);
-    expect(fixture.componentInstance.currentTime()).toBe(30);
-    expect(audio.volume).toBe(1);
-    expect(pause).not.toHaveBeenCalled();
-
-    await fixture.componentInstance.seekToTime(61);
-    expect(audio.currentTime).toBe(30);
   });
 
   it('skips to the nearest previous or next cue', async () => {

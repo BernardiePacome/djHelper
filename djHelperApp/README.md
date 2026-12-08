@@ -35,6 +35,16 @@ Open `http://localhost:8080/`. Port 8080 automatically enables mock mode; the up
 
 Stop the server with `Ctrl+C`. Fixture files can be replaced in `mocks/` without rebuilding.
 
+## Testing
+
+Test component and service behavior directly rather than querying component templates with
+`querySelector` or `querySelectorAll`. These selectors may still be used for DOM outside a
+component's template, such as temporary clipboard elements.
+
+```bash
+npm test -- --watch=false
+```
+
 ## Production build
 
 ```bash
