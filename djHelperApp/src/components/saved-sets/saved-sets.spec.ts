@@ -34,7 +34,7 @@ describe('SavedSets', () => {
   };
   const text = (fixture: ReturnType<typeof create>) =>
     (fixture.nativeElement as HTMLElement).textContent ?? '';
-  
+
   beforeEach(async () => {
     sets.set([savedSet]);
     status.set('ready');
