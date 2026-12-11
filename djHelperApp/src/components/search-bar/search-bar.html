@@ -16,7 +16,7 @@
     <p class="error-message" role="alert">{{ errorMessage() }}</p>
   }
 
-  @if (hasQuery()) {
+  @if (isSearching()) {
     @if (isUnavailable()) {
       <p class="muted">Search is unavailable because the server can't be reached.</p>
     } @else {

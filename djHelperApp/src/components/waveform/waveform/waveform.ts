@@ -23,12 +23,6 @@ import { PlaylistOutput } from '../playlist-output/playlist-output';
 import { TrackList } from '../track-list/track-list';
 import { CueMarker, PositionedCueMarker, SetTrack } from '../../../interfaces/set-track';
 
-interface SeekFade {
-  outgoing: HTMLAudioElement;
-  gain: number;
-  stop: () => void;
-}
-
 // Fades run on timers, not animation frames: browsers stop frames for tabs that are not being painted,
 // which would freeze a crossfade halfway.
 const FADE_TICK_MS = 10;
@@ -81,7 +75,8 @@ export class Waveform {
   private currentAudioUrl: string | null = null;
   public readonly activeFile = signal<File | null>(null);
   private playbackFrameId: number | null = null;
-  private readonly seekFades = new Set<SeekFade>();
+  private readonly pendingSeekTime = signal<number | null>(null);
+  public readonly exitingTrackTime = signal<number | null>(null);
   private mainGain = 1;
   private stopMainFade: (() => void) | null = null;
   private readonly pinnedMarker = signal<PositionedCueMarker | null>(null);
@@ -106,9 +101,6 @@ export class Waveform {
       const audio = this.audioPlayer()?.nativeElement;
       if (audio) {
         audio.volume = this.mainGain * masterGain;
-      }
-      for (const fade of this.seekFades) {
-        fade.outgoing.volume = fade.gain * masterGain;
       }
     });
 
@@ -157,6 +149,8 @@ export class Waveform {
 
       const audioUrl = URL.createObjectURL(file);
       this.stopPlaybackFrame();
+      this.cancelVolumeFades();
+      this.mainGain = 1;
       this.revokeAudioSource();
       this.currentAudioUrl = audioUrl;
       this.audioSource.set(this.currentAudioUrl);
@@ -274,11 +268,15 @@ export class Waveform {
   );
 
   public readonly hasPreviousCue = computed(() =>
-    this.visibleTrackMarkers().some((marker) => marker.time < this.currentTime()),
+    this.visibleTrackMarkers().some(
+      (marker) => marker.time < (this.pendingSeekTime() ?? this.currentTime()),
+    ),
   );
 
   public readonly hasNextCue = computed(() =>
-    this.visibleTrackMarkers().some((marker) => marker.time > this.currentTime()),
+    this.visibleTrackMarkers().some(
+      (marker) => marker.time > (this.pendingSeekTime() ?? this.currentTime()),
+    ),
   );
 
   public readonly formattedCurrentTime = computed(() => this.formatTime(this.currentTime()));
@@ -424,18 +422,13 @@ export class Waveform {
     if (!audio || !Number.isFinite(time) || time < 0 || time > this.duration()) {
       return;
     }
-    await this.seekToPosition(audio, time, false);
+    await this.seekToPosition(audio, time);
   }
 
-  // Only the Previous/Next Transition buttons crossfade; clicks on the waveform or the playlist jump directly.
-  private async seekToPosition(
-    audio: HTMLAudioElement,
-    time: number,
-    crossfade = true,
-  ): Promise<void> {
+  private async seekToPosition(audio: HTMLAudioElement, time: number): Promise<void> {
     const durationMs = this.playbackOptions.crossfadeMs();
-    if (crossfade && !audio.paused && durationMs > 0 && this.currentAudioUrl) {
-      this.startSeekCrossfade(audio, time, durationMs);
+    if (!audio.paused && durationMs > 0) {
+      this.startSeekTransition(audio, time, durationMs);
     } else {
       this.cancelVolumeFades();
       this.setMainGain(audio, 1);
@@ -445,30 +438,26 @@ export class Waveform {
     this.pinnedMarker.set(null);
   }
 
-  // A (the old position) keeps playing on a temporary copy of the track and fades out linearly
-  // while B (the player, moved to the target) fades in linearly.
-  private startSeekCrossfade(audio: HTMLAudioElement, time: number, durationMs: number): void {
-    const startVolume = this.mainGain;
+  private startSeekTransition(audio: HTMLAudioElement, time: number, durationMs: number): void {
+    const startGain = this.mainGain;
     this.cancelVolumeFades();
-    const outgoing = new Audio(this.currentAudioUrl as string);
-    outgoing.currentTime = audio.currentTime;
-    outgoing.volume = startVolume * this.playbackOptions.masterGain();
-    try {
-      void Promise.resolve(outgoing.play()).catch(() => undefined);
-    } catch {
-      // The incoming player still fades in if the outgoing copy cannot play.
-    }
-
-    audio.currentTime = time;
-    this.fadeVolume(audio, 0, 1, () => undefined);
-
-    const fade: SeekFade = { outgoing, gain: startVolume, stop: () => undefined };
-    this.seekFades.add(fade);
-    fade.stop = runRamp(durationMs, (progress) => {
-      fade.gain = startVolume * (1 - progress);
-      outgoing.volume = fade.gain * this.playbackOptions.masterGain();
+    this.exitingTrackTime.set(audio.currentTime);
+    this.pendingSeekTime.set(time);
+    this.stopMainFade = runRamp(durationMs, (progress) => {
+      if (progress < 0.5) {
+        this.setMainGain(audio, startGain * (1 - progress * 2));
+      } else {
+        if (this.pendingSeekTime() !== null) {
+          this.setMainGain(audio, 0);
+          audio.currentTime = time;
+          this.currentTime.set(time);
+          this.pendingSeekTime.set(null);
+        }
+        this.setMainGain(audio, progress * 2 - 1);
+      }
       if (progress >= 1) {
-        this.endSeekFade(fade);
+        this.stopMainFade = null;
+        this.exitingTrackTime.set(null);
       }
     });
   }
@@ -516,15 +505,8 @@ export class Waveform {
 
   private cancelVolumeFades(): void {
     this.cancelMainFade();
-    // When nothing is fading, this will have no effect.
-    // Otherwise, it ensures all ongoing seek fades are ended.
-    [...this.seekFades].forEach((fade) => this.endSeekFade(fade));
-  }
-
-  private endSeekFade(fade: SeekFade): void {
-    fade.stop();
-    fade.outgoing.pause();
-    this.seekFades.delete(fade);
+    this.pendingSeekTime.set(null);
+    this.exitingTrackTime.set(null);
   }
 
   public async skipToCue(audio: HTMLAudioElement, direction: 'previous' | 'next'): Promise<void> {
@@ -532,7 +514,7 @@ export class Waveform {
       return;
     }
 
-    const currentTime = audio.currentTime;
+    const currentTime = this.pendingSeekTime() ?? audio.currentTime;
     const target = this.visibleTrackMarkers()
       .map((marker) => marker.time)
       .filter((time) => (direction === 'next' ? time > currentTime : time < currentTime))

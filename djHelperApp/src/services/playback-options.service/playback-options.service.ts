@@ -8,7 +8,7 @@ export class PlaybackOptionsService {
     { name: 'Orange', value: '#ff8c1a' },
   ] as const;
   public readonly waveformColor = signal<string>('#ff00fb');
-  public readonly maxCrossfadeDuration = 5;
+  public readonly maxCrossfadeDuration = 10;
   public readonly crossfadeDuration = signal(2);
   public readonly masterVolume = signal(100);
   // Slider values above zero cover -40 dB to 0 dB; zero is silence.

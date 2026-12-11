@@ -165,6 +165,7 @@
       [seekableMarkers]="visibleTrackMarkers()"
       [currentTime]="currentTime()"
       [isPlaying]="isPlaying()"
+      [exitingTrackTime]="exitingTrackTime()"
       (seekRequested)="seekToTime($event)"
     />
     @if (playbackOptions.showPlaylistOutputText()) {

@@ -14,6 +14,12 @@ A rekordBox cue-file helper rebuilt in Angular 21.
 
 The waveform component decodes browser-supported audio formats such as WAV, MP3, and AIFF. Drop the cue and audio together, or add the audio file separately before or after the cue.
 
+The crossfade / transition duration controls both set crossfades and cue transitions. The previous
+and next buttons and playlist timestamps fade out before seeking and then fade in, with each fade
+taking half the selected duration. When paused or the duration is zero, seeking is immediate.
+The outgoing track remains highlighted yellow until the transition finishes.
+Selecting the currently playing track in the playlist does nothing.
+
 ## Development server
 
 ```bash

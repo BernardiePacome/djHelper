@@ -20,7 +20,7 @@ export class SearchBar {
   public readonly setLoaded = output<LoadedSet>();
 
   public readonly query = signal('');
-  public readonly hasQuery = computed(() => this.query().trim().length > 0);
+  public readonly isSearching = computed(() => this.query().trim().length > 0);
   public readonly rows = computed<ResultRow[]>(() => {
     const query = this.query();
     return this.setSearch.search(query).map(({ set, tracks }) => ({
@@ -42,7 +42,7 @@ export class SearchBar {
   public constructor() {
     // Cue files are only downloaded once someone actually searches, and again for newly saved sets.
     effect(() => {
-      if (this.hasQuery()) {
+      if (this.isSearching()) {
         this.setSearch.ensureIndexed();
       }
     });

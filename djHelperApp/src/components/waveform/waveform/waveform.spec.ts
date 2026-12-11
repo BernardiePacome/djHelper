@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { ElementRef } from '@angular/core';
 import { PlaybackOptionsService } from '../../../services/playback-options.service/playback-options.service';
 import { Waveform } from './waveform';
 import { CueMarker } from '../../../interfaces/set-track';
@@ -281,74 +282,128 @@ describe('Waveform', () => {
     expect(component.currentTime()).toBe(8);
   });
 
-  it('crossfades linearly between the old and new position when skipping while playing', async () => {
+  it('fades out before seeking and then fades in over the configured transition duration', async () => {
     vi.useFakeTimers();
     try {
-      const clones: { currentTime: number; volume: number; play: () => void; pause: () => void }[] =
-        [];
-      vi.stubGlobal(
-        'Audio',
-        vi.fn(function () {
-          const clone = { currentTime: 0, volume: 1, play: vi.fn(), pause: vi.fn() };
-          clones.push(clone);
-          return clone;
-        }),
-      );
       const component = (await createWaveform()).componentInstance;
       component.duration.set(60);
       const audio = createAudio({ paused: false, duration: 60, currentTime: 20 });
 
       await component.skipToCue(audio, 'next');
 
-      expect(audio.currentTime).toBe(30);
-      expect(clones[0].currentTime).toBe(20);
-      expect(clones[0].play).toHaveBeenCalledOnce();
-      expect(audio.volume).toBe(0);
-
-      vi.advanceTimersByTime(100);
-      expect(audio.volume).toBeGreaterThan(0.4);
-      expect(audio.volume).toBeLessThan(0.6);
-      expect(audio.volume + clones[0].volume).toBeCloseTo(1, 5);
-
-      vi.advanceTimersByTime(150);
+      expect(audio.currentTime).toBe(20);
       expect(audio.volume).toBe(1);
-      expect(clones[0].volume).toBe(0);
-      expect(clones[0].pause).toHaveBeenCalledOnce();
+      expect(component.exitingTrackTime()).toBe(20);
+
+      vi.advanceTimersByTime(50);
+      expect(audio.currentTime).toBe(20);
+      expect(audio.volume).toBeCloseTo(0.5);
+
+      vi.advanceTimersByTime(50);
+      expect(audio.currentTime).toBe(30);
+      expect(component.currentTime()).toBe(30);
+      expect(audio.volume).toBe(0);
+      expect(component.exitingTrackTime()).toBe(20);
+
+      vi.advanceTimersByTime(50);
+      expect(audio.volume).toBeCloseTo(0.5);
+
+      vi.advanceTimersByTime(50);
+      expect(audio.volume).toBe(1);
+      expect(component.exitingTrackTime()).toBeNull();
     } finally {
       vi.useRealTimers();
     }
   });
 
+  it('transitions to a requested playlist time and replaces an earlier request', async () => {
+    vi.useFakeTimers();
+    try {
+      const component = (await createWaveform()).componentInstance;
+      const audio = createAudio({ paused: false, duration: 60, currentTime: 20 });
+      Object.defineProperty(component, 'audioPlayer', { value: () => new ElementRef(audio) });
+
+      await component.seekToTime(30);
+      vi.advanceTimersByTime(50);
+      expect(audio.currentTime).toBe(20);
+      expect(audio.volume).toBeCloseTo(0.5);
+
+      await component.seekToTime(50);
+      expect(component.exitingTrackTime()).toBe(20);
+      vi.advanceTimersByTime(100);
+      expect(audio.currentTime).toBe(50);
+      expect(audio.volume).toBe(0);
+
+      vi.advanceTimersByTime(50);
+      expect(audio.volume).toBeCloseTo(0.5);
+      vi.advanceTimersByTime(50);
+      expect(audio.volume).toBe(1);
+      expect(component.exitingTrackTime()).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('seeks to a playlist time immediately when paused or the duration is zero', async () => {
+    const component = (await createWaveform()).componentInstance;
+    const audio = createAudio({ paused: true, duration: 60, currentTime: 20 });
+    Object.defineProperty(component, 'audioPlayer', { value: () => new ElementRef(audio) });
+
+    await component.seekToTime(30);
+    expect(audio.currentTime).toBe(30);
+    expect(component.exitingTrackTime()).toBeNull();
+
+    Object.defineProperty(audio, 'paused', { configurable: true, value: false });
+    TestBed.inject(PlaybackOptionsService).crossfadeDuration.set(0);
+    await component.seekToTime(50);
+    expect(audio.currentTime).toBe(50);
+    expect(audio.volume).toBe(1);
+    expect(component.exitingTrackTime()).toBeNull();
+  });
+
   it('replaces an ongoing transition when another transition is pressed', async () => {
     vi.useFakeTimers();
     try {
-      const clones: { currentTime: number; volume: number; play: () => void; pause: () => void }[] =
-        [];
-      vi.stubGlobal(
-        'Audio',
-        vi.fn(function () {
-          const clone = { currentTime: 0, volume: 1, play: vi.fn(), pause: vi.fn() };
-          clones.push(clone);
-          return clone;
-        }),
-      );
       const component = (await createWaveform()).componentInstance;
       component.duration.set(60);
       const audio = createAudio({ paused: false, duration: 60, currentTime: 20 });
 
       await component.skipToCue(audio, 'next');
-      vi.advanceTimersByTime(100);
+      vi.advanceTimersByTime(50);
       await component.skipToCue(audio, 'previous');
 
-      expect(clones).toHaveLength(2);
-      expect(clones[0].pause).toHaveBeenCalledOnce();
-      expect(clones[1].pause).not.toHaveBeenCalled();
+      expect(audio.currentTime).toBe(20);
+      expect(audio.volume).toBeCloseTo(0.5);
+      vi.advanceTimersByTime(100);
       expect(audio.currentTime).toBe(8);
       expect(audio.volume).toBe(0);
 
-      vi.advanceTimersByTime(250);
-      expect(clones[1].volume).toBe(0);
-      expect(clones[1].pause).toHaveBeenCalledOnce();
+      vi.advanceTimersByTime(100);
+      expect(audio.volume).toBe(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('uses the pending destination for repeated next transitions', async () => {
+    vi.useFakeTimers();
+    try {
+      const component = (await createWaveform()).componentInstance;
+      const audio = createAudio({ paused: false, duration: 60, currentTime: 20 });
+
+      await component.skipToCue(audio, 'next');
+      await component.skipToCue(audio, 'next');
+      expect(component.hasNextCue()).toBe(false);
+      vi.advanceTimersByTime(100);
+      expect(audio.currentTime).toBe(50);
+
+      vi.advanceTimersByTime(50);
+      await component.skipToCue(audio, 'previous');
+      expect(audio.currentTime).toBe(50);
+      expect(component.exitingTrackTime()).toBe(50);
+      vi.advanceTimersByTime(100);
+      expect(audio.currentTime).toBe(28);
+      vi.advanceTimersByTime(100);
       expect(audio.volume).toBe(1);
     } finally {
       vi.useRealTimers();
@@ -358,18 +413,11 @@ describe('Waveform', () => {
   it('ends a transition when seeking directly on the waveform', async () => {
     vi.useFakeTimers();
     try {
-      const outgoing = { currentTime: 0, volume: 1, play: vi.fn(), pause: vi.fn() };
-      vi.stubGlobal(
-        'Audio',
-        vi.fn(function () {
-          return outgoing;
-        }),
-      );
       const component = (await createWaveform()).componentInstance;
       component.duration.set(60);
       const audio = createAudio({ paused: false, duration: 60, currentTime: 20 });
       await component.skipToCue(audio, 'next');
-      vi.advanceTimersByTime(100);
+      vi.advanceTimersByTime(50);
       const waveform = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
       Object.defineProperty(waveform, 'getBoundingClientRect', {
         value: () => ({ left: 0, width: 100 }),
@@ -379,11 +427,52 @@ describe('Waveform', () => {
 
       component.seekAudio(event, audio);
 
-      expect(outgoing.pause).toHaveBeenCalledOnce();
+      expect(component.exitingTrackTime()).toBeNull();
       expect(audio.currentTime).toBe(30);
       expect(audio.volume).toBe(1);
       vi.advanceTimersByTime(250);
       expect(audio.volume).toBe(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('cancels a pending transition on pause and jumps immediately when duration is zero', async () => {
+    vi.useFakeTimers();
+    try {
+      const component = (await createWaveform()).componentInstance;
+      const audio = createAudio({ paused: false, duration: 60, currentTime: 20 });
+
+      await component.skipToCue(audio, 'next');
+      vi.advanceTimersByTime(50);
+      component.onAudioPause();
+      expect(component.exitingTrackTime()).toBeNull();
+      vi.advanceTimersByTime(200);
+      expect(audio.currentTime).toBe(20);
+
+      TestBed.inject(PlaybackOptionsService).crossfadeDuration.set(0);
+      await component.skipToCue(audio, 'next');
+      expect(audio.currentTime).toBe(30);
+      expect(audio.volume).toBe(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('applies master volume during both halves of a transition', async () => {
+    vi.useFakeTimers();
+    try {
+      const component = (await createWaveform()).componentInstance;
+      const audio = createAudio({ paused: false, duration: 60, currentTime: 20 });
+      await component.skipToCue(audio, 'next');
+
+      TestBed.inject(PlaybackOptionsService).masterVolume.set(50);
+      vi.advanceTimersByTime(50);
+      expect(audio.volume).toBeCloseTo(0.05);
+
+      vi.advanceTimersByTime(100);
+      expect(audio.currentTime).toBe(30);
+      expect(audio.volume).toBeCloseTo(0.05);
     } finally {
       vi.useRealTimers();
     }
