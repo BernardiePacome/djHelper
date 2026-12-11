@@ -16,6 +16,7 @@ export class TrackList {
   public readonly seekableMarkers = input<CueMarker[]>([]);
   public readonly currentTime = input(0);
   public readonly isPlaying = input(false);
+  public readonly exitingTrackTime = input<number | null>(null);
   public readonly seekRequested = output<number>();
   public readonly isExpanded = signal(false);
   public readonly query = signal('');
@@ -30,8 +31,16 @@ export class TrackList {
       return -1;
     }
 
+    return this.trackIndexAt(this.currentTime());
+  });
+  public readonly exitingTrackIndex = computed(() => {
+    const time = this.exitingTrackTime();
+    return time === null ? -1 : this.trackIndexAt(time);
+  });
+
+  private trackIndexAt(time: number): number {
     const activeMarker = this.seekableMarkers()
-      .filter((marker) => Number.isFinite(marker.time) && marker.time <= this.currentTime())
+      .filter((marker) => Number.isFinite(marker.time) && marker.time <= time)
       .sort((first, second) => first.time - second.time)
       .at(-1);
 
@@ -40,7 +49,7 @@ export class TrackList {
           (track) => track.artist === activeMarker.artist && track.title === activeMarker.title,
         )
       : -1;
-  });
+  }
 
   public seekableTime(track: SetTrack): number | undefined {
     return this.seekableMarkers().find(
@@ -49,6 +58,11 @@ export class TrackList {
   }
 
   public seekToTrack(track: SetTrack): void {
+    const activeTrack = this.tracks()[this.activeTrackIndex()];
+    if (activeTrack?.artist === track.artist && activeTrack.title === track.title) {
+      return;
+    }
+
     const time = this.seekableTime(track);
     if (time !== undefined) {
       this.seekRequested.emit(time);

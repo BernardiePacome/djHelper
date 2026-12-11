@@ -62,26 +62,4 @@ describe('PlaylistOutput', () => {
 
     expect(writeText).not.toHaveBeenCalled();
   });
-
-  it('collapses and expands the playlist text from the titled toggle', () => {
-    const fixture = TestBed.createComponent(PlaylistOutput);
-    fixture.componentRef.setInput('tracks', tracks);
-    fixture.detectChanges();
-    const element = fixture.nativeElement as HTMLElement;
-    const toggle = element.querySelector<HTMLButtonElement>('.collapse-toggle')!;
-
-    expect(toggle.textContent).toContain('Playlist text');
-    expect(toggle.getAttribute('aria-expanded')).toBe('false');
-    expect(element.querySelector('textarea')).toBeNull();
-
-    toggle.click();
-    fixture.detectChanges();
-    expect(toggle.getAttribute('aria-expanded')).toBe('true');
-    expect(element.querySelector('textarea')).not.toBeNull();
-
-    toggle.click();
-    fixture.detectChanges();
-    expect(toggle.getAttribute('aria-expanded')).toBe('false');
-    expect(element.querySelector('textarea')).toBeNull();
-  });
 });

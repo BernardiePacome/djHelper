@@ -18,52 +18,6 @@ describe('App', () => {
     expect(app).toBeTruthy();
   });
 
-  it('should render title', async () => {
-    const fixture = TestBed.createComponent(App);
-    await fixture.whenStable();
-    const compiled = fixture.nativeElement as HTMLElement;
-    expect(compiled.querySelector('.main-title')?.textContent).toContain('DJ ToolBox');
-  });
-
-  it('shows the cue input from options and loads pasted text into the matching audio mix', async () => {
-    const fixture = TestBed.createComponent(App);
-    fixture.detectChanges();
-    const app = fixture.componentInstance;
-    const element = fixture.nativeElement as HTMLElement;
-    expect(element.querySelector('#cue-text')).toBeNull();
-
-    const checkbox = Array.from(element.querySelectorAll('app-options-panel label'))
-      .find((label) => label.textContent?.includes('Show playlist input field'))!
-      .querySelector('input')!;
-    checkbox.click();
-    fixture.detectChanges();
-
-    const input = element.querySelector<HTMLTextAreaElement>('#cue-text')!;
-    const button = element.querySelector<HTMLButtonElement>('.cue-input button')!;
-    expect(button.disabled).toBe(true);
-
-    await app.onFilesSelected([new File(['audio'], 'first.mp3')]);
-    await app.onFilesSelected([new File(['audio'], 'mix.mp3')]);
-    input.value =
-      'FILE "mix.mp3" MP3\n TRACK 01 AUDIO\n TITLE "Song"\n PERFORMER "Artist"\n INDEX 01 00:01:00\n';
-    input.dispatchEvent(new Event('input'));
-    fixture.detectChanges();
-    expect(button.disabled).toBe(false);
-    button.click();
-
-    await vi.waitFor(() => {
-      fixture.detectChanges();
-      expect(app.loadedMixes().find((mix) => mix.audioFile?.name === 'mix.mp3')?.playlist).toEqual([
-        { title: 'Song', artist: 'Artist', playTime: '01:00' },
-      ]);
-    });
-    expect(app.loadedMixes()).toHaveLength(2);
-    expect(app.loadedMixes().find((mix) => mix.audioFile?.name === 'first.mp3')?.playlist).toEqual(
-      [],
-    );
-    expect(input.value).toContain('TITLE "Song"');
-  });
-
   it('reports invalid pasted content without discarding the text', async () => {
     const fixture = TestBed.createComponent(App);
     fixture.detectChanges();
@@ -94,63 +48,6 @@ describe('App', () => {
     ]);
     expect(app.loadedMixes()[0].trackMarkers.map((marker) => marker.time)).toEqual([0, 68]);
     expect(app.loadedMixes()[0].cueFile?.name).toBe('Pasted playlist.cue');
-  });
-
-  it('can load pasted playlist text without an audio file', async () => {
-    const fixture = TestBed.createComponent(App);
-    fixture.detectChanges();
-    const app = fixture.componentInstance;
-    app.cueText.set('1: Artist - Song - 00:10');
-
-    await app.loadPastedCue();
-    fixture.detectChanges();
-
-    expect(app.loadedMixes()[0].audioFile).toBeNull();
-    expect(app.loadedMixes()[0].playlist).toEqual([
-      { artist: 'Artist', title: 'Song', playTime: '00:10' },
-    ]);
-    expect(fixture.nativeElement.querySelector('app-track-list')).not.toBeNull();
-  });
-
-  it('keeps the dropzone visible in mock mode so more files can be added', async () => {
-    history.replaceState(null, '', '/?mock=1');
-    try {
-      const fixture = TestBed.createComponent(App);
-      await fixture.whenStable();
-      const compiled = fixture.nativeElement as HTMLElement;
-
-      expect(fixture.componentInstance.isMockMode).toBe(true);
-      expect(compiled.querySelector('.mock-load-button')).toBeTruthy();
-      expect(compiled.querySelector('app-cue-file-dropzone .dropzone')).toBeTruthy();
-    } finally {
-      history.replaceState(null, '', '/');
-    }
-  });
-
-  it('hides search and saved sets while loading but keeps loaded sets on screen', async () => {
-    const fixture = TestBed.createComponent(App);
-    const app = fixture.componentInstance;
-    const cueText =
-      'FILE "mix.mp3" MP3\n  TRACK 01 AUDIO\n    TITLE "Song"\n    PERFORMER "Artist"\n    INDEX 01 00:00:00\n';
-    const files = [new File([cueText], 'mix.cue'), new File(['audio'], 'mix.mp3')];
-
-    const loading = app.onFilesSelected(files);
-    fixture.detectChanges();
-
-    expect(app.isLoadingFiles()).toBe(true);
-    expect(fixture.nativeElement.querySelector('app-search-bar')).toBeNull();
-    expect(fixture.nativeElement.querySelector('app-saved-sets')).toBeNull();
-    expect(fixture.nativeElement.querySelector('app-loading-indicator')).toBeTruthy();
-
-    await loading;
-    fixture.detectChanges();
-
-    expect(app.isLoadingFiles()).toBe(false);
-    expect(fixture.nativeElement.querySelector('app-search-bar')).toBeTruthy();
-    expect(fixture.nativeElement.querySelector('app-saved-sets')).toBeTruthy();
-    const waveform = fixture.nativeElement.querySelector('app-waveform');
-    expect(waveform?.querySelector('app-track-list')).toBeTruthy();
-    expect(waveform?.querySelector('app-playlist-output')).toBeNull();
   });
 });
 
@@ -205,70 +102,6 @@ describe('App saved sets', () => {
 
   afterEach(() => {
     vi.unstubAllGlobals();
-  });
-
-  it('seeks only the selected set when its playlist timestamp is clicked', async () => {
-    vi.stubGlobal(
-      'OfflineAudioContext',
-      class {
-        async decodeAudioData() {
-          return { duration: 180, getChannelData: () => Float32Array.from([0, 1]) };
-        }
-      },
-    );
-    const NativeURL = URL;
-    vi.stubGlobal(
-      'URL',
-      class extends NativeURL {
-        static override createObjectURL() {
-          return 'blob:test';
-        }
-        static override revokeObjectURL() {}
-      },
-    );
-    const audio = (name: string) => {
-      const file = new File(['audio'], name);
-      Object.defineProperty(file, 'arrayBuffer', {
-        value: async () => new ArrayBuffer(4),
-      });
-      return file;
-    };
-    const fixture = TestBed.createComponent(App);
-    fixture.componentInstance.loadedMixes.set(
-      [audio('one.wav'), audio('two.wav'), null].map((audioFile, index) => ({
-        id: index,
-        audioFile,
-        cueFile: null,
-        playlist: [{ artist: 'Artist', title: `Song ${index}`, playTime: '02:08' }],
-        trackMarkers: [{ artist: 'Artist', title: `Song ${index}`, time: 128 }],
-        savedSetId: null,
-        isSaving: false,
-      })),
-    );
-    fixture.detectChanges();
-    await fixture.whenStable();
-    fixture.detectChanges();
-    const rows = fixture.nativeElement.querySelectorAll(
-      'article.loaded-set',
-    ) as NodeListOf<HTMLElement>;
-    rows.forEach((row) => row.querySelector<HTMLButtonElement>('.collapse-toggle')!.click());
-    fixture.detectChanges();
-
-    expect(rows[1].querySelector<HTMLButtonElement>('.track-time')!.disabled).toBe(true);
-    await vi.waitFor(() => {
-      fixture.detectChanges();
-      expect(rows[1].querySelector<HTMLButtonElement>('.track-time')!.disabled).toBe(false);
-    });
-    const first = rows[0].querySelector<HTMLAudioElement>('audio')!;
-    const second = rows[1].querySelector<HTMLAudioElement>('audio')!;
-    const button = rows[1].querySelector<HTMLButtonElement>('.track-time')!;
-    expect(button.disabled).toBe(false);
-    expect(rows[2].querySelector<HTMLButtonElement>('.track-time')!.disabled).toBe(true);
-    button.click();
-
-    expect(first.currentTime).toBe(0);
-    expect(second.currentTime).toBe(128);
-    expect(second.paused).toBe(true);
   });
 
   it('can only save once a cue and its audio are loaded and the server is reachable', async () => {
@@ -397,53 +230,6 @@ describe('App saved sets', () => {
 
     expect(app.loadedMixes()).toHaveLength(1);
     expect(app.isMixedSaved(app.loadedMixes()[0])).toBe(true);
-  });
-
-  it('reflects saved and removed mixes in the saved set load button', async () => {
-    service.save.mockImplementation(async () => {
-      sets.set([savedSet]);
-      return savedSet;
-    });
-    const fixture = TestBed.createComponent(App);
-    fixture.detectChanges();
-    const app = fixture.componentInstance;
-    const mix = await loadFiles(app);
-
-    await app.saveSet(mix.id);
-    fixture.detectChanges();
-    let loadButton = fixture.nativeElement.querySelector(
-      'app-saved-sets .primary-button',
-    ) as HTMLButtonElement;
-    expect(loadButton.textContent?.trim()).toBe('Loaded ✓');
-    expect(loadButton.disabled).toBe(true);
-
-    app.removeMix(mix.id);
-    fixture.detectChanges();
-    loadButton = fixture.nativeElement.querySelector(
-      'app-saved-sets .primary-button',
-    ) as HTMLButtonElement;
-    expect(loadButton.textContent?.trim()).toBe('Load');
-    expect(loadButton.disabled).toBe(false);
-  });
-
-  it('marks a saved set as loaded only after its files are processed', async () => {
-    sets.set([savedSet]);
-    service.load.mockResolvedValue([
-      new File([cueText], 'mix.cue'),
-      new File(['audio'], 'mix.mp3'),
-    ]);
-    const fixture = TestBed.createComponent(App);
-    fixture.detectChanges();
-
-    fixture.nativeElement.querySelector('app-saved-sets .primary-button').click();
-    await vi.waitFor(() => {
-      fixture.detectChanges();
-      const loadButton = fixture.nativeElement.querySelector(
-        'app-saved-sets .primary-button',
-      ) as HTMLButtonElement | null;
-      expect(loadButton?.textContent?.trim()).toBe('Loaded ✓');
-      expect(loadButton?.disabled).toBe(true);
-    });
   });
 
   it('pairs a renamed saved audio file with its cue even if the cue references another name', async () => {

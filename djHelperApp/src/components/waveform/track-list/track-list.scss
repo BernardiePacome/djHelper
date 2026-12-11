@@ -83,9 +83,10 @@ h2 {
 .track-row {
   display: grid;
   grid-template-columns: 24px 36px minmax(0, 1fr) auto;
-  gap: 12px;
+  gap: 6px;
   align-items: center;
-  padding: 0.7rem 0.9rem;
+  min-height: 44px;
+  padding: 0 0.9rem;
   border-radius: 10px;
   background: rgba(255, 255, 255, 0.025);
   border: 1px solid rgba(255, 255, 255, 0.06);
@@ -95,6 +96,12 @@ h2 {
   color: #4ade80;
   background: rgba(74, 222, 128, 0.1);
   border-color: rgba(74, 222, 128, 0.45);
+}
+
+.track-row.exiting-track {
+  color: #facc15;
+  background: rgba(250, 204, 21, 0.1);
+  border-color: rgba(250, 204, 21, 0.45);
 }
 
 .track-status {
@@ -117,7 +124,7 @@ h2 {
 }
 
 .track-time {
-  min-height: 44px;
+  width: 7rem;
   padding: 4px 8px;
   border: 1px solid rgba(138, 164, 255, 0.4);
   border-radius: 8px;
@@ -128,6 +135,11 @@ h2 {
   .current-track & {
     border-color: rgba(74, 222, 128, 0.45);
     color: #4ade80;
+  }
+
+  .exiting-track & {
+    border-color: rgba(250, 204, 21, 0.45);
+    color: #facc15;
   }
 
   &:disabled {
@@ -148,8 +160,8 @@ h2 {
 
   .track-row {
     grid-template-columns: 20px 28px minmax(0, 1fr) auto;
-    gap: 8px;
-    padding: 0.6rem 0.7rem;
+    gap: 2px;
+    padding: 2px;
     font-size: 0.95rem;
   }
 

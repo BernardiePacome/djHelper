@@ -16,7 +16,7 @@
   </label>
 
   <label class="fader-control">
-    <span>Crossfade</span>
+    <span>Transition duration</span>
     <span class="range-label">0s</span>
     <input
       type="range"
@@ -25,7 +25,7 @@
       step="0.01"
       [value]="playbackOptionsService.crossfadeDuration()"
       (input)="onCrossfadeDurationInput($event)"
-      aria-label="Crossfade duration in seconds"
+      aria-label="Crossfade and transition duration in seconds"
     />
     <span class="range-label">{{ playbackOptionsService.maxCrossfadeDuration }}s</span>
     <output>{{ playbackOptionsService.crossfadeDuration().toFixed(2) }}s</output>

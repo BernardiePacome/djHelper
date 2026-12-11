@@ -38,6 +38,7 @@
         <li
           class="track-row"
           [class.current-track]="index === activeTrackIndex()"
+          [class.exiting-track]="index === exitingTrackIndex()"
           [attr.aria-current]="index === activeTrackIndex() ? 'true' : null"
         >
           <span class="track-status" aria-hidden="true">

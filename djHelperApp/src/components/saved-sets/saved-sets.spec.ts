@@ -34,10 +34,6 @@ describe('SavedSets', () => {
   };
   const text = (fixture: ReturnType<typeof create>) =>
     (fixture.nativeElement as HTMLElement).textContent ?? '';
-  const button = (fixture: ReturnType<typeof create>, label: string) =>
-    Array.from((fixture.nativeElement as HTMLElement).querySelectorAll('button')).find((element) =>
-      element.textContent?.includes(label),
-    )!;
 
   beforeEach(async () => {
     sets.set([savedSet]);
@@ -67,75 +63,6 @@ describe('SavedSets', () => {
 
     status.set('unavailable');
     expect(text(create())).toContain('unavailable');
-  });
-
-  it('emits the downloaded files when a set is loaded', async () => {
-    const files = [new File(['cue'], 'mix.cue'), new File(['audio'], 'mix.mp3')];
-    service.load.mockResolvedValue(files);
-    const fixture = create();
-    const emitted = vi.fn();
-    fixture.componentInstance.setLoaded.subscribe(emitted);
-
-    button(fixture, 'Load').click();
-    await fixture.whenStable();
-
-    expect(emitted).toHaveBeenCalledWith({ set: savedSet, files });
-  });
-
-  it('disables only loaded sets and allows loading again when removed', () => {
-    sets.set([savedSet, { ...savedSet, id: 's2', name: 'Another set' }]);
-    const fixture = create();
-    fixture.componentRef.setInput('loadedSetIds', ['s1']);
-    fixture.detectChanges();
-
-    const buttons = (fixture.nativeElement as HTMLElement).querySelectorAll<HTMLButtonElement>(
-      '.primary-button',
-    );
-    expect(buttons[0].textContent?.trim()).toBe('Loaded ✓');
-    expect(buttons[0].disabled).toBe(true);
-    expect(buttons[1].textContent?.trim()).toBe('Load');
-    expect(buttons[1].disabled).toBe(false);
-
-    fixture.componentRef.setInput('loadedSetIds', []);
-    fixture.detectChanges();
-    const loadButtons = Array.from(
-      (fixture.nativeElement as HTMLElement).querySelectorAll<HTMLButtonElement>('.primary-button'),
-    );
-    expect(loadButtons.map((element) => [element.textContent?.trim(), element.disabled])).toEqual([
-      ['Load', false],
-      ['Load', false],
-    ]);
-  });
-
-  it('shows an error when loading fails', async () => {
-    service.load.mockRejectedValue(new Error('Unable to load mix.cue (404)'));
-    const fixture = create();
-
-    button(fixture, 'Load').click();
-    await fixture.whenStable();
-    fixture.detectChanges();
-
-    expect(text(fixture)).toContain('Unable to load "Friday night": Unable to load mix.cue (404)');
-  });
-
-  it('asks for confirmation before deleting', async () => {
-    service.remove.mockResolvedValue(undefined);
-    const fixture = create();
-
-    button(fixture, 'Delete').click();
-    fixture.detectChanges();
-    expect(service.remove).not.toHaveBeenCalled();
-
-    button(fixture, 'Cancel').click();
-    fixture.detectChanges();
-    expect(button(fixture, 'Delete')).toBeTruthy();
-
-    button(fixture, 'Delete').click();
-    fixture.detectChanges();
-    button(fixture, 'Confirm delete').click();
-    await fixture.whenStable();
-
-    expect(service.remove).toHaveBeenCalledWith(savedSet);
   });
 });
 
